@@ -2,16 +2,20 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Envío Masivo Gmail - Global Life Ambulancias</title>
   <!-- Librería SheetJS para leer y exportar archivos Excel 2010 (.xlsm, .xlsx, .xls) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Google Identity Services para autenticación OAuth 2.0 desde GitHub -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     body { font-family: 'Segoe UI', Calibri, sans-serif; background: #eef2f7; margin: 0; padding: 20px; color: #222; }
     .container { max-width: 1150px; margin: auto; background: #fff; padding: 25px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
-    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #000066; padding-bottom: 12px; margin-bottom: 20px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #000066; padding-bottom: 12px; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
     .header h2 { margin: 0; color: #000066; }
-    .login-box { max-width: 420px; margin: 40px auto; padding: 25px; border: 1px solid #d0d7de; border-radius: 8px; background: #f8fafc; text-align: center; }
+    .login-box { max-width: 440px; margin: 30px auto; padding: 25px; border: 1px solid #d0d7de; border-radius: 8px; background: #f8fafc; text-align: center; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
     .card { border: 1px solid #d0d7de; padding: 15px; border-radius: 8px; background: #f9fbfd; }
     .card h3 { margin-top: 0; color: #000066; font-size: 16px; border-bottom: 1px solid #e1e4e8; padding-bottom: 6px; }
     label { font-weight: 600; display: block; margin-top: 10px; margin-bottom: 4px; font-size: 13px; color: #333; }
@@ -25,25 +29,25 @@
     th { background: #000066; color: white; position: sticky; top: 0; }
     .status-ok { color: #198754; font-weight: bold; }
     .status-err { color: #dc3545; font-weight: bold; }
-    .log-box { background: #1e1e1e; color: #4ec9b0; padding: 12px; border-radius: 6px; height: 140px; overflow-y: auto; font-family: Consolas, monospace; font-size: 12px; margin-top: 15px; }
+    .log-box { background: #1e1e1e; color: #4ec9b0; padding: 12px; border-radius: 6px; height: 150px; overflow-y: auto; font-family: Consolas, monospace; font-size: 12px; margin-top: 15px; }
     .hidden { display: none; }
-    .badge { background: #e8f0fe; color: #000066; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    .badge { background: #e8f0fe; color: #000066; padding: 5px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; }
   </style>
 </head>
 <body>
 
 <div class="container">
   <div class="header">
-    <h2>📧 Plataforma de Correos Masivos - Gmail</h2>
+    <h2>📧 Plataforma de Correos Masivos - Gmail (GitHub)</h2>
     <span id="userBadge" class="badge">Sin autenticar</span>
   </div>
 
-  <!-- PANTALLA DE AUTENTICACIÓN (Equivalente al InputBox de Cédula) -->
+  <!-- PANTALLA DE AUTENTICACIÓN: Cédula + Google OAuth -->
   <div id="loginPanel" class="login-box">
     <h3 style="color:#000066; margin-top:0;">Validación de Seguridad</h3>
-    <p style="font-size:13px; color:#555;">Ingresa tu número de cédula para validar credenciales junto con tu cuenta de Google.</p>
+    <p style="font-size:13px; color:#555;">Ingresa tu cédula y autentica tu cuenta de Google para enviar correos desde Gmail.</p>
     <input type="text" id="inputCedula" placeholder="Ingresa la cédula" style="text-align:center; font-size:16px; margin-bottom:15px;" />
-    <button class="btn-play" style="width:100%;" onclick="autenticar()">Ingresar al Sistema</button>
+    <button class="btn-play" style="width:100%;" onclick="iniciarLoginGoogle()">Autenticar con Google</button>
     <p id="loginError" style="color:#dc3545; font-size:13px; margin-top:12px;"></p>
   </div>
 
@@ -56,12 +60,12 @@
         <label>Archivo Excel (.xlsm, .xlsx, .xls):</label>
         <input type="file" id="excelFile" accept=".xlsm, .xlsx, .xls" />
 
-        <label>Adjunto General (Para todos los correos - opcional si usas carpeta):</label>
+        <label>Adjunto General (Para todos los correos - opcional):</label>
         <input type="file" id="adjuntoGeneral" multiple />
 
         <label>Carpeta de Adjuntos Personalizados (Ej: 1073606540.pdf):</label>
         <input type="file" id="carpetaAdjuntos" webkitdirectory directory multiple />
-        <small style="color:#555; font-size:11px;">Si la celda <b>I1</b> dice <i>"personalizado"</i>, selecciona la carpeta con los PDFs y el sistema los cruzará automáticamente con la Columna F o la Cédula.</small>
+        <small style="color:#555; font-size:11px;">Si la celda <b>I1</b> dice <i>"personalizado"</i>, selecciona la carpeta con los PDFs y se cruzarán con la Columna F o la Cédula.</small>
       </div>
 
       <!-- Columna 2: Parámetros leídos automáticamente de las celdas C1, D1, F1, F2, H1 -->
@@ -97,9 +101,9 @@
       </div>
     </div>
 
-    <!-- Tabla de Vista Previa (Filas 5 en adelante) -->
+    <!-- Tabla de Vista Previa -->
     <div id="previewSection" class="hidden" style="margin-top:20px;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <h3 style="margin:0; color:#000066;">3. Destinatarios Cargados (<span id="contadorFilas">0</span> registros activos)</h3>
         <div style="display:flex; gap:10px;">
           <button id="btnPlay" class="btn-play" onclick="ejecutarEnvioMasivo()">▶ PLAY (Enviar Correos)</button>
@@ -131,38 +135,84 @@
 </div>
 
 <script>
+  // CONFIGURACIÓN DE SEGURIDAD Y OAUTH
+  const CLIENT_ID = "TU_CLIENT_ID_DE_GOOGLE_CLOUD.apps.googleusercontent.com";
+  const CORREOS_AUTORIZADOS = [
+    "carloscorredorzapata@gmail.com"
+  ];
+  const CEDULAS_AUTORIZADAS = [
+    "80092734",
+    "1076649800",
+    "1007101494"
+  ];
+
+  let accessToken = null;
+  let emailAutenticado = "";
+  let cedulaAutenticada = "";
+
   let workbookOriginal = null;
   let nombreArchivoOriginal = "Reporte_Envio_Gmail.xlsx";
   let listaDestinatarios = [];
   let adjuntosGeneralesMap = [];
-  let carpetaAdjuntosMap = {}; // Mapa nombreArchivo.toLowerCase() -> objeto base64
+  let carpetaAdjuntosMap = {};
   let modoPersonalizado = false;
   let valorH1 = 0;
 
-  // 1. Autenticación
-  function autenticar() {
+  // 1. Autenticación con cédula + Google OAuth 2.0
+  function iniciarLoginGoogle() {
     const cedula = document.getElementById('inputCedula').value.trim();
-    if (!cedula) return alert("Por favor ingresa tu cédula.");
+    const errorEl = document.getElementById('loginError');
+    errorEl.innerText = "";
 
-    document.getElementById('loginError').innerText = "Validando con Google...";
-    google.script.run
-      .withSuccessHandler(res => {
-        if (res.autorizado) {
-          document.getElementById('loginPanel').classList.add('hidden');
-          document.getElementById('mainPanel').classList.remove('hidden');
-          document.getElementById('userBadge').innerText = `✅ ${res.email} | CC: ${res.cedula}`;
-          log(`Acceso concedido a ${res.email} (Cédula ${res.cedula}). Carga tu archivo Excel.`);
-        } else {
-          document.getElementById('loginError').innerText = "⛔ " + res.mensaje;
+    if (!cedula) {
+      errorEl.innerText = "Por favor ingresa tu cédula.";
+      return;
+    }
+    if (!CEDULAS_AUTORIZADAS.includes(cedula)) {
+      errorEl.innerText = "La cédula " + cedula + " no está autorizada.";
+      return;
+    }
+    if (!CLIENT_ID || CLIENT_ID.startsWith("TU_CLIENT_ID")) {
+      errorEl.innerText = "Debes configurar tu CLIENT_ID de Google Cloud en el código.";
+      return;
+    }
+
+    cedulaAutenticada = cedula;
+
+    const tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: "https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email",
+      callback: async (tokenResponse) => {
+        if (tokenResponse.error) {
+          errorEl.innerText = "Error de autenticación Google: " + tokenResponse.error;
+          return;
         }
-      })
-      .withFailureHandler(err => {
-        document.getElementById('loginError').innerText = "Error de conexión: " + err.message;
-      })
-      .validarAcceso(cedula);
+        accessToken = tokenResponse.access_token;
+
+        // Obtener correo del usuario autenticado
+        const respUser = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+          headers: { Authorization: "Bearer " + accessToken }
+        });
+        const userInfo = await respUser.json();
+        emailAutenticado = (userInfo.email || "").toLowerCase();
+
+        if (!CORREOS_AUTORIZADOS.map(c => c.toLowerCase()).includes(emailAutenticado)) {
+          accessToken = null;
+          errorEl.innerText = "Cuenta de Gmail no autorizada: " + emailAutenticado;
+          return;
+        }
+
+        document.getElementById('loginPanel').classList.add('hidden');
+        document.getElementById('mainPanel').classList.remove('hidden');
+        document.getElementById('userBadge').innerText = `✅ ${emailAutenticado} | CC: ${cedulaAutenticada}`;
+        log(`Sesión iniciada en GitHub como ${emailAutenticado} (Cédula ${cedulaAutenticada}). Carga tu archivo Excel.`);
+      }
+    });
+
+    tokenClient.requestAccessToken({ prompt: 'consent' });
   }
 
-  // 2. Leer Excel 2010 respetando exactamente las celdas de la hoja "BD"
+  // 2. Leer Excel 2010 respetando celdas de hoja "BD"
   document.getElementById('excelFile').addEventListener('change', function(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -173,25 +223,22 @@
       const data = new Uint8Array(evt.target.result);
       workbookOriginal = XLSX.read(data, { type: 'array' });
 
-      // Buscar hoja "BD" (insensible a mayúsculas) o usar la primera
       const nombreHoja = workbookOriginal.SheetNames.find(n => n.toUpperCase() === "BD") || workbookOriginal.SheetNames[0];
       const sheet = workbookOriginal.Sheets[nombreHoja];
 
-      // Función auxiliar para leer celda exacta (ej: "C1")
       const getVal = (celda) => sheet[celda] ? sheet[celda].v.toString() : "";
 
       document.getElementById('asuntoC1').value = getVal("C1");
       document.getElementById('cuerpoD1').value = getVal("D1");
       document.getElementById('firmanteF1').value = getVal("F1");
       document.getElementById('cargoF2').value = getVal("F2");
-      
+
       valorH1 = parseInt(getVal("H1")) || 1000;
       document.getElementById('limiteH1').value = valorH1;
 
       const celdaI1 = getVal("I1").toLowerCase();
       modoPersonalizado = celdaI1.includes("personalizado");
 
-      // Extraer filas desde la Fila 5 hasta el límite de H1
       listaDestinatarios = [];
       const range = XLSX.utils.decode_range(sheet['!ref']);
       const filaMax = Math.min(range.e.r + 1, valorH1);
@@ -219,17 +266,21 @@
     reader.readAsArrayBuffer(file);
   });
 
-  // 3. Cargar adjunto general
+  // 3. Adjuntos generales
   document.getElementById('adjuntoGeneral').addEventListener('change', async function(e) {
     adjuntosGeneralesMap = [];
     for (let file of e.target.files) {
       const b64 = await toBase64(file);
-      adjuntosGeneralesMap.push({ nombre: file.name, mimeType: file.type || 'application/pdf', base64: b64.split(',')[1] });
+      adjuntosGeneralesMap.push({
+        nombre: file.name,
+        mimeType: file.type || 'application/pdf',
+        base64: b64.split(',')[1]
+      });
     }
     log(`${adjuntosGeneralesMap.length} adjunto(s) general(es) cargado(s).`);
   });
 
-  // 4. Cargar carpeta de adjuntos individuales (ej: 1073606540.pdf)
+  // 4. Carpeta de adjuntos personalizados
   document.getElementById('carpetaAdjuntos').addEventListener('change', async function(e) {
     carpetaAdjuntosMap = {};
     const files = Array.from(e.target.files);
@@ -251,6 +302,73 @@
       r.onerror = e => reject(e);
       r.readAsDataURL(file);
     });
+  }
+
+  // Codificar string UTF-8 a base64URL seguro para Gmail API
+  function encodeBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  // Formatear base64 crudo en líneas de 76 caracteres para MIME
+  function wrapBase64Lines(b64) {
+    return b64.match(/.{1,76}/g).join("\r\n");
+  }
+
+  // Construir mensaje MIME completo con HTML y adjuntos
+  function construirRawMIME(datos) {
+    const boundary = "boundary_gla_" + Date.now() + "_" + Math.random().toString(36).substring(2);
+    const remitenteNombre = (datos.firmanteF1 || "Talento Humano - Global Life Ambulancias").replace(/"/g, "");
+    const subjectEncoded = "=?UTF-8?B?" + btoa(unescape(encodeURIComponent(datos.asunto))) + "?=";
+
+    let mime = "";
+    mime += `From: "${remitenteNombre}" <${emailAutenticado}>\r\n`;
+    mime += `To: ${datos.destinatario}\r\n`;
+    mime += `Subject: ${subjectEncoded}\r\n`;
+    mime += `MIME-Version: 1.0\r\n`;
+    mime += `Content-Type: multipart/mixed; boundary="${boundary}"\r\n\r\n`;
+
+    // Parte HTML
+    mime += `--${boundary}\r\n`;
+    mime += `Content-Type: text/html; charset="UTF-8"\r\n`;
+    mime += `Content-Transfer-Encoding: base64\r\n\r\n`;
+    const htmlB64 = btoa(unescape(encodeURIComponent(datos.htmlCompleto)));
+    mime += wrapBase64Lines(htmlB64) + `\r\n\r\n`;
+
+    // Adjuntos
+    if (datos.adjuntos && datos.adjuntos.length > 0) {
+      for (const adj of datos.adjuntos) {
+        mime += `--${boundary}\r\n`;
+        mime += `Content-Type: ${adj.mimeType}; name="${adj.nombre}"\r\n`;
+        mime += `Content-Disposition: attachment; filename="${adj.nombre}"\r\n`;
+        mime += `Content-Transfer-Encoding: base64\r\n\r\n`;
+        mime += wrapBase64Lines(adj.base64) + `\r\n\r\n`;
+      }
+    }
+
+    mime += `--${boundary}--`;
+    return encodeBase64Url(mime);
+  }
+
+  async function enviarPorGmailAPI(datos) {
+    const raw = construirRawMIME(datos);
+    const resp = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + accessToken,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ raw: raw })
+    });
+    if (!resp.ok) {
+      const errJson = await resp.json().catch(() => ({}));
+      throw new Error(errJson.error?.message || ("HTTP " + resp.status));
+    }
+    return await resp.json();
   }
 
   function renderizarTabla() {
@@ -278,82 +396,120 @@
 
   // 5. Ejecutar envío masivo
   async function ejecutarEnvioMasivo() {
+    if (!accessToken) return alert("Primero autentica con Google.");
     if (listaDestinatarios.length === 0) return alert("No hay destinatarios válidos en el Excel.");
 
     const btn = document.getElementById('btnPlay');
     btn.disabled = true;
 
     const asunto = document.getElementById('asuntoC1').value;
-    const cuerpo = document.getElementById('cuerpoD1').value;
+    const cuerpoBase = document.getElementById('cuerpoD1').value;
     const firmante = document.getElementById('firmanteF1').value;
     const cargo = document.getElementById('cargoF2').value;
     const h1Num = parseInt(document.getElementById('limiteH1').value) || 16;
 
     let enviadosOk = 0;
-    log("🚀 Iniciando envío masivo desde Gmail...");
+    log("🚀 Iniciando envío masivo vía Gmail API desde GitHub...");
 
     for (let i = 0; i < listaDestinatarios.length; i++) {
       const reg = listaDestinatarios[i];
       const celdaEstado = document.getElementById(`st-${i}`);
       celdaEstado.innerText = "🔄 Enviando...";
 
-      // Determinar adjuntos para esta fila
       let adjuntosEnviar = [...adjuntosGeneralesMap];
       if (modoPersonalizado || reg.adjuntoF) {
         const nombreBuscado = (reg.adjuntoF || `${reg.cedula}.pdf`).toLowerCase();
         if (carpetaAdjuntosMap[nombreBuscado]) {
           adjuntosEnviar.push(carpetaAdjuntosMap[nombreBuscado]);
         } else if (reg.adjuntoF) {
-          log(`⚠️ Advertencia Fila ${reg.filaExcel}: No se encontró el archivo "${reg.adjuntoF}" en la carpeta seleccionada.`);
+          log(`⚠️ Advertencia Fila ${reg.filaExcel}: No se encontró "${reg.adjuntoF}" en la carpeta seleccionada.`);
         }
       }
 
-      // Código consecutivo final igual que tu macro: (H1 - 4) & "00" & J_fila
+      let textoCuerpo = (cuerpoBase || "")
+        .replace(/{NOMBRE}/gi, reg.nombre)
+        .replace(/{APELLIDO}/gi, reg.apellido)
+        .replace(/{CEDULA}/gi, reg.cedula)
+        .replace(/{CURSO}/gi, reg.cursoI)
+        .replace(/\n/g, "<br>");
+
       const codigoFinal = `${h1Num - 4}00${reg.consecutivoJ}`;
 
-      const payload = {
-        destinatario: reg.correo,
-        asunto: asunto,
-        cuerpoD1: cuerpo,
-        nombre: reg.nombre,
-        apellido: reg.apellido,
-        cedula: reg.cedula,
-        cursoI: reg.cursoI,
-        firmanteF1: firmante,
-        cargoF2: cargo,
-        codigoFinal: codigoFinal,
-        adjuntos: adjuntosEnviar
-      };
+      const htmlCompleto = `
+        <!DOCTYPE html>
+        <html>
+        <head><meta charset="UTF-8"></head>
+        <body>
+          <span style='font-family:Calibri, Arial, sans-serif; font-size:15px;'>Buen día Señor(a) <b>${reg.nombre} ${reg.apellido}</b>.<br><br><br>
+          ${textoCuerpo}<br><br><br>
+          Atentamente,<br><br>
+          <table>
+            <tr>
+              <td>
+                <img src='https://drive.google.com/uc?export=view&id=1hQnqQ_2NwSeFSlXTmDihtZsm9xjldwWh' alt='Global Life Ambulancias' style='max-width:250px; height:auto; border:0; display:block;'>
+              </td>
+              <td style='padding-left:15px;'>
+                <br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:19px; color:#000066;'><i><b><br>${firmante}</b></i></span><br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:15px; color:#000066;'><i><b>${cargo}</b></i></span><br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:15px; color:#000066;'><i><b>GLOBAL LIFE AMBULANCIAS SAS</b></i></span><br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:15px; color:#000066;'><i>Calle 163 # 16 C 62.</i></span><br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:15px; color:#000066;'><i>PBX: (601) 672 28 44 Ext 114 y 115.</i></span><br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:15px; color:#000066;'><i>Whatsapp 320 848 07 02 - 311 839 08 21 - 322 819 66 59.</i></span><br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:15px; color:#000066;'><i>Bogotá-Colombia.</i></span><br>
+                <span style='font-family:Calibri, Arial, sans-serif; font-size:15px; color:#000066;'><i><a href='https://www.glambulancias.com'>www.glambulancias.com</a></i></span>
+              </td>
+            </tr>
+          </table>
+          <br>
+          <img src='https://drive.google.com/uc?export=view&id=1xaTl2_9Y9h9LcmlG5_kmoOjp5CIdi93m' alt='Logo Global' style='max-width:250px; height:auto; border:0; display:block;'><br><br>
+          <span style='font-family:Calibri, Arial, sans-serif; font-size:11px; color:blue;'>
+            CONFIDENCIAL: La información contenida en este e-mail es confidencial y sólo puede ser utilizada por el individuo o la compañía a la cual está dirigido, al recibir el acuse recibido por parte de esta dependencia se entenderá como aceptado y se recepcionará como documento prueba de la entrega del usuario (Ley 527 del 18-08-1999). No está permitido el uso de su contenido si no es el destinatario, y hacerlo podría tener consecuencias legales, como las establecidas en la Ley 1273 del 5 de enero de 2009 y todas las que apliquen. Si es el destinatario, tiene la responsabilidad de mantener la confidencialidad de la información de este mensaje, sus documentos y/o archivos adjuntos, a no ser que exista una autorización explícita.<br><br>
+            CONFIDENTIAL: The information contained in this e-mail is confidential and can only be used by the individual or the company to which it is addressed. Upon receipt of the acknowledgment received from this agency, it will be understood as accepted and will be received as proof of document. the user's delivery (Law 527 of 08-18-1999). The use of its content is not permitted if you are not the recipient, and doing so could have legal consequences, such as those established in Law 1273 of January 5, 2009 and all those that apply. If you are the recipient, you are responsible for maintaining the confidentiality of the information in this message, its documents and/or attachments, unless there is explicit authorization.<br><br>
+            De Acuerdo A La Corte Constitucional En Sus Sentencias C-621 De 1997, T 377 Del 2000, T487 De 2001 Y El Consejo De Estado Sección Cuarta Sentencia 99/07/09 Expediente 9409 Establecieron Que Las Comunicaciones Recibidas Por Medio Electrónico Tiene El Mismo Valor Jurídico Que La Recibida Por La Ventanilla De Las Entidades. ${codigoFinal}
+          </span>
+        </body>
+        </html>
+      `;
 
-      await new Promise(resolve => {
-        google.script.run
-          .withSuccessHandler(res => {
-            reg.estadoG = res.estado;
-            celdaEstado.innerText = res.estado;
-            celdaEstado.className = res.exito ? "status-ok" : "status-err";
-            if (res.exito) enviadosOk++;
-            log(`Fila ${reg.filaExcel}: ${res.mensaje}`);
-            resolve();
-          })
-          .withFailureHandler(err => {
-            reg.estadoG = "NO SE ENVIO";
-            celdaEstado.innerText = "NO SE ENVIO";
-            celdaEstado.className = "status-err";
-            log(`Fila ${reg.filaExcel}: Error - ${err.message}`);
-            resolve();
-          })
-          .enviarCorreoGLA(payload);
-      });
+      try {
+        await enviarPorGmailAPI({
+          destinatario: reg.correo,
+          asunto: asunto,
+          htmlCompleto: htmlCompleto,
+          firmanteF1: firmante,
+          adjuntos: adjuntosEnviar
+        });
+        reg.estadoG = "ENVIADO";
+        celdaEstado.innerText = "ENVIADO";
+        celdaEstado.className = "status-ok";
+        enviadosOk++;
+        log(`Fila ${reg.filaExcel}: Enviado a ${reg.correo}`);
+      } catch (err) {
+        reg.estadoG = "NO SE ENVIO";
+        celdaEstado.innerText = "NO SE ENVIO";
+        celdaEstado.className = "status-err";
+        log(`Fila ${reg.filaExcel}: Error con ${reg.correo} - ${err.message}`);
+      }
 
-      // Pausa inteligente (si son más de 400 como en tu macro, espera más tiempo; si no, 1.5s)
       const pausaMs = listaDestinatarios.length > 400 ? 12000 : 1500;
       await new Promise(r => setTimeout(r, pausaMs));
     }
 
-    // Enviar correo de resumen final si se indicó
     const correoRep = document.getElementById('correoReporte').value.trim();
     if (correoRep) {
-      google.script.run.enviarNotificacionFinal(enviadosOk, correoRep, firmante);
+      try {
+        await enviarPorGmailAPI({
+          destinatario: correoRep,
+          asunto: "Correos enviados - Plataforma Masiva Gmail",
+          htmlCompleto: `<p>Se enviaron ${enviadosOk} correos con éxito.</p><p>Atentamente,<br>${firmante}</p>`,
+          firmanteF1: firmante,
+          adjuntos: []
+        });
+        log(`Reporte final enviado a ${correoRep}.`);
+      } catch (e) {
+        log(`No se pudo enviar el reporte final: ${e.message}`);
+      }
     }
 
     log(`🏁 Proceso terminado. Total enviados: ${enviadosOk} de ${listaDestinatarios.length}.`);
@@ -361,7 +517,7 @@
     document.getElementById('btnDescargar').classList.remove('hidden');
   }
 
-  // 6. Escribir "ENVIADO" / "NO SE ENVIO" en la Columna G del Excel y descargarlo
+  // 6. Descargar Excel con columna G actualizada
   function descargarExcelActualizado() {
     const nombreHoja = workbookOriginal.SheetNames.find(n => n.toUpperCase() === "BD") || workbookOriginal.SheetNames[0];
     const sheet = workbookOriginal.Sheets[nombreHoja];
